@@ -1,0 +1,45 @@
+# Desarrollo y pruebas locales:  docker compose up --build
+# Web: http://localhost:8080   API: http://localhost:8081   SQL Server: localhost:1433
+services:
+  db:
+    build:
+      context: .
+      dockerfile: docker/db/Dockerfile
+    environment:
+      MSSQL_SA_PASSWORD: ${DB_PASSWORD:-Cambia_Esta_Clave_123}
+      MSSQL_MEMORY_LIMIT_MB: "1400"
+    ports: ["1433:1433"]
+    volumes: [dbdata:/var/opt/mssql]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -d BolsaTrabajo -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  api:
+    build: ./backend
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PORT: "8081"
+      DB_URL: jdbc:sqlserver://db:1433;databaseName=BolsaTrabajo;encrypt=true;trustServerCertificate=true
+      DB_USER: sa
+      DB_PASSWORD: ${DB_PASSWORD:-Cambia_Esta_Clave_123}
+      JWT_SECRET: ${JWT_SECRET:-desarrollo-solo-cambia-este-secreto-por-uno-largo-y-aleatorio-123456}
+      APP_COOKIE_SECURE: "false"
+      APP_VERIFICATION_MODE: ${VERIFICATION_MODE:-AUTO}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-admin@bolsatrabajo.local}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-CambiarAhora_123}
+      CLOUDINARY_URL: ${CLOUDINARY_URL:-}
+    ports: ["8081:8081"]
+
+  web:
+    build: ./frontend
+    depends_on: [api]
+    environment:
+      API_UPSTREAM: api:8081
+    ports: ["8080:80"]
+
+volumes:
+  dbdata:

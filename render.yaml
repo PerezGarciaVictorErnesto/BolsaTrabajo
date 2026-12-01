@@ -1,0 +1,42 @@
+# Render Blueprint: Nuevo > Blueprint > selecciona este repositorio.
+services:
+  - type: web
+    name: bolsa-web
+    runtime: docker
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    plan: starter
+    envVars:
+      - key: API_UPSTREAM
+        fromService: { type: pserv, name: bolsa-api, property: hostport }
+  - type: pserv
+    name: bolsa-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: starter
+    envVars:
+      - { key: PORT, value: "8081" }
+      - { key: DB_URL, value: "jdbc:sqlserver://bolsa-db:1433;databaseName=BolsaTrabajo;encrypt=true;trustServerCertificate=true" }
+      - { key: DB_USER, value: sa }
+      - { key: DB_PASSWORD, fromService: { type: pserv, name: bolsa-db, envVarKey: MSSQL_SA_PASSWORD } }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: APP_COOKIE_SECURE, value: "true" }
+      - { key: APP_VERIFICATION_MODE, value: ADMIN }
+      - { key: APP_ADMIN_EMAIL, sync: false }
+      - { key: APP_ADMIN_PASSWORD, sync: false }
+      - { key: CLOUDINARY_URL, sync: false }
+  - type: pserv
+    name: bolsa-db
+    runtime: docker
+    dockerfilePath: ./docker/db/Dockerfile
+    dockerContext: .
+    plan: standard   # SQL Server necesita al menos 2 GB de RAM
+    disk:
+      name: mssql-data
+      mountPath: /var/opt/mssql
+      sizeGB: 10
+    envVars:
+      - { key: MSSQL_SA_PASSWORD, generateValue: true }
+      - { key: MSSQL_MEMORY_LIMIT_MB, value: "1400" }
+      - { key: TZ, value: America/Mexico_City }
