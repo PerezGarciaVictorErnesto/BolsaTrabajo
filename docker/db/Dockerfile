@@ -1,6 +1,6 @@
 # SQL Server 2019 con Full-Text Search; crea la base BolsaTrabajo al primer arranque.
 # Contexto de construcción: la raíz del repositorio.
-FROM mcr.microsoft.com/mssql/server:2019-latest
+FROM mcr.microsoft.com/mssql/server:2022-latest
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl gnupg ca-certificates \
