@@ -2,6 +2,10 @@
 # Contexto de construcción: la raíz del repositorio.
 FROM mcr.microsoft.com/mssql/server:2022-latest
 USER root
+ENV ACCEPT_EULA=Y \
+    MSSQL_PID=Express \
+    MSSQL_MEMORY_LIMIT_MB=2048
+CMD ["/opt/mssql/bin/sqlservr"]FROM mcr.microsoft.com/mssql/server:2022-latest
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl gnupg ca-certificates \
  && curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | apt-key add - \
