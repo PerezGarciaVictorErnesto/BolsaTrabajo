@@ -1056,3 +1056,500 @@ BEGIN
 END;
 GO
 */
+
+
+/* =====================================================================
+   DATOS DE PRUEBA (solo desarrollo y demostración)
+
+   Contraseña de TODAS las cuentas de prueba: Prueba123!
+   (hash BCrypt, el mismo formato que usa Spring Security)
+
+   Cuentas:
+     Administrador : admin.prueba@bolsatrabajo.test
+     Empleadores   : rh@techsolutions.test            (validado)
+                     contratacion@grupologistico.test (validado)
+                     reclutamiento@saludintegral.test (pendiente de validar)
+     Empleados     : ana.martinez@correo.test         (verificada)
+                     luis.hernandez@correo.test       (verificada)
+                     sofia.ramirez@correo.test        (verificada)
+                     diego.torres@correo.test         (verificada)
+                     carla.mendoza@correo.test        (sin verificar)
+
+   Contenido: 3 empresas, 8 vacantes activas con habilidades, idiomas,
+   fases y cuestionario, CV completos y 6 postulaciones en distintos
+   estados (Postulado, En proceso, Contratado, Rechazado, Dado de baja).
+
+   Si los datos ya existen, la carga se omite. Todo se inserta dentro
+   de una transacción: si algo falla, no queda nada a medias.
+   ===================================================================== */
+
+USE BolsaTrabajo;
+GO
+
+IF EXISTS (SELECT 1 FROM dbo.usuario WHERE correo = N'admin.prueba@bolsatrabajo.test')
+BEGIN
+    PRINT N'Los datos de prueba ya existen; se omite la carga.';
+    SET NOEXEC ON;
+END;
+GO
+
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+BEGIN TRANSACTION;
+
+DECLARE @hash  VARCHAR(255) = '$2a$10$Q2hhbWJhQm9sc2FUcmFiYOVoN7pzZe/c97DbKMKMExPnPRKFB2XtS';
+DECLARE @ahora DATETIME2(0) = dbo.fn_ahora_cdmx();
+DECLARE @hoy   DATE         = dbo.fn_hoy_cdmx();
+
+-- PDF de una página que se usa como CV enviado en las postulaciones
+DECLARE @pdf VARBINARY(MAX) = 0x255044462D312E340A312030206F626A0A3C3C202F54797065202F436174616C6F67202F5061676573203220302052203E3E0A656E646F626A0A322030206F626A0A3C3C202F54797065202F5061676573202F4B696473205B33203020525D202F436F756E742031203E3E0A656E646F626A0A332030206F626A0A3C3C202F54797065202F50616765202F506172656E74203220302052202F4D65646961426F78205B30203020363132203739325D202F436F6E74656E7473203420302052202F5265736F7572636573203C3C202F466F6E74203C3C202F4631203520302052203E3E203E3E203E3E0A656E646F626A0A342030206F626A0A3C3C202F4C656E67746820313334203E3E0A73747265616D0A4254202F4631203138205466203732203732302054642028437572726963756C756D206465207072756562612920546A2030202D3238205464202F46312031322054662028426F6C73612064652054726162616A6F202D20646F63756D656E746F2067656E657261646F2070617261206461746F73206465207072756562612920546A2045540A656E6473747265616D0A656E646F626A0A352030206F626A0A3C3C202F54797065202F466F6E74202F53756274797065202F5479706531202F42617365466F6E74202F48656C766574696361203E3E0A656E646F626A0A787265660A3020360A303030303030303030302036353533352066200A30303030303030303039203030303030206E200A30303030303030303538203030303030206E200A30303030303030313135203030303030206E200A30303030303030323431203030303030206E200A30303030303030343236203030303030206E200A747261696C65720A3C3C202F53697A652036202F526F6F74203120302052203E3E0A7374617274787265660A3439360A2525454F460A;
+
+/* ---------- Catálogos que se usan abajo ---------- */
+DECLARE @mx     INT = (SELECT id_pais FROM dbo.cat_pais WHERE nombre = N'México');
+DECLARE @r601   INT = (SELECT id_regimen_fiscal FROM dbo.cat_regimen_fiscal WHERE clave = '601');
+DECLARE @r603   INT = (SELECT id_regimen_fiscal FROM dbo.cat_regimen_fiscal WHERE clave = '603');
+
+DECLARE @a_ti     INT = (SELECT id_area FROM dbo.cat_area WHERE nombre = N'Tecnologías de la información');
+DECLARE @a_admin  INT = (SELECT id_area FROM dbo.cat_area WHERE nombre = N'Administración y finanzas');
+DECLARE @a_ventas INT = (SELECT id_area FROM dbo.cat_area WHERE nombre = N'Ventas y mercadotecnia');
+DECLARE @a_rh     INT = (SELECT id_area FROM dbo.cat_area WHERE nombre = N'Recursos humanos');
+DECLARE @a_log    INT = (SELECT id_area FROM dbo.cat_area WHERE nombre = N'Operaciones y logística');
+DECLARE @a_atc    INT = (SELECT id_area FROM dbo.cat_area WHERE nombre = N'Atención a clientes');
+DECLARE @a_dis    INT = (SELECT id_area FROM dbo.cat_area WHERE nombre = N'Diseño y creatividad');
+
+DECLARE @i_es INT = (SELECT id_idioma FROM dbo.cat_idioma WHERE nombre = N'Español');
+DECLARE @i_en INT = (SELECT id_idioma FROM dbo.cat_idioma WHERE nombre = N'Inglés');
+DECLARE @i_fr INT = (SELECT id_idioma FROM dbo.cat_idioma WHERE nombre = N'Francés');
+
+/* =====================================================================
+   USUARIOS
+   ===================================================================== */
+INSERT dbo.usuario (correo, contrasena_hash, id_rol) VALUES
+    (N'admin.prueba@bolsatrabajo.test',   @hash, 3),
+    (N'rh@techsolutions.test',            @hash, 2),
+    (N'contratacion@grupologistico.test', @hash, 2),
+    (N'reclutamiento@saludintegral.test', @hash, 2),
+    (N'ana.martinez@correo.test',         @hash, 1),
+    (N'luis.hernandez@correo.test',       @hash, 1),
+    (N'sofia.ramirez@correo.test',        @hash, 1),
+    (N'diego.torres@correo.test',         @hash, 1),
+    (N'carla.mendoza@correo.test',        @hash, 1);
+
+DECLARE @u_admin INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'admin.prueba@bolsatrabajo.test');
+DECLARE @u_tech  INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'rh@techsolutions.test');
+DECLARE @u_glb   INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'contratacion@grupologistico.test');
+DECLARE @u_csi   INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'reclutamiento@saludintegral.test');
+DECLARE @u_ana   INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'ana.martinez@correo.test');
+DECLARE @u_luis  INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'luis.hernandez@correo.test');
+DECLARE @u_sofia INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'sofia.ramirez@correo.test');
+DECLARE @u_diego INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'diego.torres@correo.test');
+DECLARE @u_carla INT = (SELECT id_usuario FROM dbo.usuario WHERE correo = N'carla.mendoza@correo.test');
+
+/* =====================================================================
+   EMPRESAS Y EMPLEADORES
+   ===================================================================== */
+INSERT dbo.empresa (rfc, id_pais, nombre_comercial, id_regimen_fiscal, razon_social,
+                    codigo_postal, correo_contacto, telefono_contacto) VALUES
+    ('TSM150312AB1', @mx, N'TechSolutions México',        @r601, N'TechSolutions México, S.A. de C.V.',
+     '06600', N'contacto@techsolutions.test',    '5555123456'),
+    ('GLB180725KJ3', @mx, N'Grupo Logístico del Bajío',   @r601, N'Grupo Logístico del Bajío, S.A.P.I. de C.V.',
+     '37000', N'contacto@grupologistico.test',   '4777123456'),
+    ('CSI200110PQ7', @mx, N'Clínica Salud Integral',      @r603, N'Fundación Salud Integral, A.C.',
+     '44100', N'contacto@saludintegral.test',    '3336123456');
+
+DECLARE @e_tech INT = (SELECT id_empresa FROM dbo.empresa WHERE rfc = 'TSM150312AB1');
+DECLARE @e_glb  INT = (SELECT id_empresa FROM dbo.empresa WHERE rfc = 'GLB180725KJ3');
+DECLARE @e_csi  INT = (SELECT id_empresa FROM dbo.empresa WHERE rfc = 'CSI200110PQ7');
+
+INSERT dbo.empleador (id_usuario, id_empresa, nombre, telefono,
+                      id_estado_validacion, id_usuario_validador, fecha_validacion) VALUES
+    (@u_tech, @e_tech, N'Mariana López Ríos',    '5551112233', 2, @u_admin, @ahora),
+    (@u_glb,  @e_glb,  N'Jorge Castillo Vega',   '4771234567', 2, @u_admin, @ahora),
+    (@u_csi,  @e_csi,  N'Patricia Núñez Ortega', '3331234567', 1, NULL,     NULL);
+
+DECLARE @emp_tech INT = (SELECT id_empleador FROM dbo.empleador WHERE id_usuario = @u_tech);
+DECLARE @emp_glb  INT = (SELECT id_empleador FROM dbo.empleador WHERE id_usuario = @u_glb);
+
+/* =====================================================================
+   EMPLEADOS
+   ===================================================================== */
+INSERT dbo.empleado (id_usuario, nombre, apellido, telefono, codigo_postal, ubicacion,
+                     cuenta_verificada, fecha_verificacion) VALUES
+    (@u_ana,   N'Ana',   N'Martínez Flores',  '5559876543', '03100', N'Benito Juárez, Ciudad de México',     1, @ahora),
+    (@u_luis,  N'Luis',  N'Hernández Pérez',  '5552223344', '07300', N'Gustavo A. Madero, Ciudad de México', 1, @ahora),
+    (@u_sofia, N'Sofía', N'Ramírez Aguilar',  '4779988776', '37150', N'León, Guanajuato',                    1, @ahora),
+    (@u_diego, N'Diego', N'Torres Sánchez',   '3335556677', '44600', N'Guadalajara, Jalisco',                1, @ahora),
+    (@u_carla, N'Carla', N'Mendoza Ruiz',     '2221234567', '72000', N'Puebla, Puebla',                      0, NULL);
+
+DECLARE @emp_ana   INT = (SELECT id_empleado FROM dbo.empleado WHERE id_usuario = @u_ana);
+DECLARE @emp_luis  INT = (SELECT id_empleado FROM dbo.empleado WHERE id_usuario = @u_luis);
+DECLARE @emp_sofia INT = (SELECT id_empleado FROM dbo.empleado WHERE id_usuario = @u_sofia);
+DECLARE @emp_diego INT = (SELECT id_empleado FROM dbo.empleado WHERE id_usuario = @u_diego);
+DECLARE @emp_carla INT = (SELECT id_empleado FROM dbo.empleado WHERE id_usuario = @u_carla);
+
+/* =====================================================================
+   CV
+   ===================================================================== */
+INSERT dbo.cv (id_empleado, nombre_cv, es_principal, puesto_buscado, sueldo_buscado, id_area_buscada) VALUES
+    (@emp_ana,   N'Desarrolladora web',      1, N'Desarrolladora Full Stack',  35000, @a_ti),
+    (@emp_ana,   N'Analista de datos',       0, N'Analista de datos',          30000, @a_ti),
+    (@emp_luis,  N'Soporte técnico',         1, N'Técnico de soporte',         18000, @a_ti),
+    (@emp_sofia, N'Logística',               1, N'Coordinadora de logística',  27000, @a_log),
+    (@emp_diego, N'Ventas',                  1, N'Ejecutivo de ventas',        16000, @a_ventas),
+    (@emp_carla, N'Atención a clientes',     1, N'Asesora de atención a clientes', 13000, @a_atc);
+
+DECLARE @cv_ana    INT = (SELECT id_cv FROM dbo.cv WHERE id_empleado = @emp_ana   AND es_principal = 1);
+DECLARE @cv_ana2   INT = (SELECT id_cv FROM dbo.cv WHERE id_empleado = @emp_ana   AND es_principal = 0);
+DECLARE @cv_luis   INT = (SELECT id_cv FROM dbo.cv WHERE id_empleado = @emp_luis  AND es_principal = 1);
+DECLARE @cv_sofia  INT = (SELECT id_cv FROM dbo.cv WHERE id_empleado = @emp_sofia AND es_principal = 1);
+DECLARE @cv_diego  INT = (SELECT id_cv FROM dbo.cv WHERE id_empleado = @emp_diego AND es_principal = 1);
+DECLARE @cv_carla  INT = (SELECT id_cv FROM dbo.cv WHERE id_empleado = @emp_carla AND es_principal = 1);
+
+INSERT dbo.formacion_academica (id_cv, id_nivel_estudios, carrera, lugar_estudio, fecha_inicio, fecha_fin) VALUES
+    (@cv_ana,   5, N'Ingeniería en Sistemas Computacionales', N'Instituto Politécnico Nacional',            '2016-08-01', '2020-12-15'),
+    (@cv_ana2,  5, N'Ingeniería en Sistemas Computacionales', N'Instituto Politécnico Nacional',            '2016-08-01', '2020-12-15'),
+    (@cv_luis,  4, N'Técnico en Informática',                 N'CONALEP Gustavo A. Madero',                 '2017-08-01', '2020-07-01'),
+    (@cv_sofia, 5, N'Licenciatura en Comercio Internacional', N'Universidad de Guanajuato',                 '2013-08-01', '2017-06-30'),
+    (@cv_diego, 3, NULL,                                      N'Preparatoria Regional de Guadalajara',      '2015-08-01', '2018-06-30'),
+    (@cv_carla, 3, NULL,                                      N'Bachillerato General Oficial de Puebla',    '2018-08-01', '2021-06-30');
+
+INSERT dbo.experiencia_laboral (id_cv, puesto, empresa, fecha_inicio, fecha_fin, logros, actividades) VALUES
+    (@cv_ana,   N'Desarrolladora Java Jr.',     N'Softnet Consultores', '2021-02-01', '2023-05-31',
+     N'Migré un sistema de facturación a Spring Boot y reduje el tiempo de respuesta en 40 %.',
+     N'Desarrollo de API REST, pruebas unitarias con JUnit y mantenimiento de bases de datos SQL Server.'),
+    (@cv_ana,   N'Desarrolladora Full Stack',   N'Innova Digital',      '2023-06-01', NULL,
+     N'Lideré el desarrollo del portal de clientes en React.',
+     N'Desarrollo de interfaces en React y TypeScript, integración con servicios en Java y despliegue con Docker.'),
+    (@cv_ana2,  N'Analista de información',     N'Innova Digital',      '2023-06-01', NULL,
+     N'Automaticé reportes semanales que antes se hacían a mano.',
+     N'Consultas SQL, tableros de indicadores y limpieza de datos con Python.'),
+    (@cv_luis,  N'Auxiliar de soporte técnico', N'Papelería y Cómputo Lindavista', '2020-09-01', '2024-03-31',
+     N'Atendí más de 30 equipos al mes con un 95 % de casos resueltos al primer contacto.',
+     N'Instalación de equipos, configuración de redes y atención a usuarios.'),
+    (@cv_sofia, N'Analista de logística',       N'Transportes del Centro', '2017-09-01', '2021-01-31',
+     N'Reduje los costos de flete en 12 % al rediseñar rutas.',
+     N'Planeación de rutas, control de inventarios y seguimiento de embarques.'),
+    (@cv_sofia, N'Supervisora de almacén',      N'Distribuidora León',  '2021-02-01', NULL,
+     N'Implementé el conteo cíclico de inventario.',
+     N'Supervisión de 15 personas, recepción y surtido de pedidos, manejo de SAP.'),
+    (@cv_diego, N'Vendedor de piso',            N'Electrónica Occidente', '2019-01-15', NULL,
+     N'Vendedor del mes en 6 ocasiones durante 2024.',
+     N'Atención a clientes, seguimiento de ventas y manejo de caja.'),
+    (@cv_carla, N'Cajera',                      N'Supermercados del Valle', '2021-08-01', '2024-10-31',
+     N'Reconocimiento por puntualidad y servicio al cliente.',
+     N'Cobro en caja, atención de devoluciones y orientación a clientes.');
+
+INSERT dbo.certificado (id_cv, tipo, nombre, institucion, fecha_obtencion) VALUES
+    (@cv_ana,   'Certificado', N'Oracle Certified Associate, Java SE', N'Oracle',                   '2022-04-20'),
+    (@cv_luis,  'Certificado', N'CCNA: Introducción a redes',          N'Cisco Networking Academy', '2023-02-10'),
+    (@cv_sofia, 'Diplomado',   N'Diplomado en Cadena de Suministro',   N'Tecnológico de Monterrey', '2020-11-30');
+
+INSERT dbo.cv_idioma (id_cv, id_idioma, id_nivel_idioma) VALUES
+    (@cv_ana,   @i_es, 4), (@cv_ana,   @i_en, 3),
+    (@cv_ana2,  @i_es, 4), (@cv_ana2,  @i_en, 3),
+    (@cv_luis,  @i_es, 4), (@cv_luis,  @i_en, 1),
+    (@cv_sofia, @i_es, 4), (@cv_sofia, @i_en, 2), (@cv_sofia, @i_fr, 1),
+    (@cv_diego, @i_es, 4),
+    (@cv_carla, @i_es, 4), (@cv_carla, @i_en, 1);
+
+INSERT dbo.cv_habilidad (id_cv, id_habilidad, nivel)
+SELECT x.id_cv, h.id_habilidad, x.nivel
+  FROM (VALUES
+        (@cv_ana,   N'Java',                     N'Avanzado, 4 años'),
+        (@cv_ana,   N'Spring Boot',              N'Avanzado'),
+        (@cv_ana,   N'React',                    N'Intermedio'),
+        (@cv_ana,   N'TypeScript',               N'Intermedio'),
+        (@cv_ana,   N'SQL',                      N'Avanzado'),
+        (@cv_ana,   N'Git',                      N'Avanzado'),
+        (@cv_ana,   N'Docker',                   N'Básico'),
+        (@cv_ana,   N'Trabajo en equipo',        NULL),
+        (@cv_ana,   N'Resolución de problemas',  NULL),
+        (@cv_ana2,  N'SQL',                      N'Avanzado'),
+        (@cv_ana2,  N'Python',                   N'Intermedio'),
+        (@cv_ana2,  N'Análisis de datos',        N'Intermedio'),
+        (@cv_ana2,  N'Excel avanzado',           N'Avanzado'),
+        (@cv_luis,  N'Redes y soporte técnico',  N'Avanzado'),
+        (@cv_luis,  N'SQL',                      N'Básico'),
+        (@cv_luis,  N'Comunicación',             NULL),
+        (@cv_luis,  N'Atención al cliente',      NULL),
+        (@cv_sofia, N'Manejo de inventarios',    N'Avanzado'),
+        (@cv_sofia, N'Excel avanzado',           N'Avanzado'),
+        (@cv_sofia, N'Gestión de proyectos',     N'Intermedio'),
+        (@cv_sofia, N'Liderazgo',                NULL),
+        (@cv_sofia, N'Negociación',              NULL),
+        (@cv_diego, N'Ventas',                   N'Intermedio, 5 años'),
+        (@cv_diego, N'Negociación',              NULL),
+        (@cv_diego, N'Orientación a resultados', NULL),
+        (@cv_carla, N'Atención al cliente',      NULL),
+        (@cv_carla, N'Empatía',                  NULL),
+        (@cv_carla, N'Excel avanzado',           N'Básico')
+       ) AS x (id_cv, nombre, nivel)
+  JOIN dbo.habilidad h ON h.nombre = x.nombre;
+
+/* =====================================================================
+   VACANTES (se insertan una por una para tomar su id)
+   ===================================================================== */
+DECLARE @v1 INT, @v2 INT, @v3 INT, @v4 INT, @v5 INT, @v6 INT, @v7 INT, @v8 INT;
+
+INSERT dbo.vacante (id_empleador, puesto, id_area, experiencia_min_anios, id_nivel_estudios_min,
+    salario_min, salario_max, beneficios, comisiones, id_tiempo_contratacion,
+    hora_entrada, hora_salida, dias_laborales, id_modalidad, ubicacion, codigo_postal,
+    descripcion_puesto, actividades, requisitos, contacto_correo, contacto_telefono,
+    duracion_proceso_dias, ocultar_nombre_empresa, ocultar_salario, fecha_limite)
+VALUES (@emp_tech, N'Desarrollador Full Stack Java y React', @a_ti, 2, 5,
+    30000, 45000, N'Prestaciones de ley, seguro de gastos médicos mayores, vales de despensa y 12 días de vacaciones.', NULL, 1,
+    '09:00', '18:00', N'Lunes a viernes', 2, N'Ciudad de México', '06600',
+    N'Buscamos una persona desarrolladora para crear y mantener aplicaciones web de nuestros clientes del sector financiero.',
+    N'Desarrollar API REST con Spring Boot; construir interfaces en React; participar en revisiones de código; escribir pruebas automatizadas.',
+    N'Licenciatura en Sistemas o afín; 2 años de experiencia con Java y React; manejo de Git; inglés intermedio.',
+    N'rh@techsolutions.test', '5551112233',
+    30, 0, 0, DATEADD(DAY, 30, @hoy));
+SET @v1 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante (id_empleador, puesto, id_area, experiencia_min_anios, id_nivel_estudios_min,
+    salario_min, salario_max, beneficios, comisiones, id_tiempo_contratacion,
+    hora_entrada, hora_salida, dias_laborales, id_modalidad, ubicacion, codigo_postal,
+    descripcion_puesto, actividades, requisitos, contacto_correo, contacto_telefono,
+    duracion_proceso_dias, ocultar_nombre_empresa, ocultar_salario, fecha_limite)
+VALUES (@emp_tech, N'Técnico de soporte', @a_ti, 1, 4,
+    15000, 20000, N'Prestaciones de ley y capacitación continua.', NULL, 1,
+    '08:00', '17:00', N'Lunes a viernes', 1, N'Ciudad de México', '06600',
+    N'Atención de incidencias de equipo de cómputo y redes para el personal de la oficina.',
+    N'Instalar y configurar equipos; dar soporte a usuarios; mantener el inventario de equipo; documentar incidencias.',
+    N'Técnico o TSU en Informática; 1 año de experiencia en soporte; conocimientos básicos de redes.',
+    N'rh@techsolutions.test', '5551112233',
+    21, 0, 0, DATEADD(DAY, 20, @hoy));
+SET @v2 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante (id_empleador, puesto, id_area, experiencia_min_anios, id_nivel_estudios_min,
+    salario_min, salario_max, beneficios, comisiones, id_tiempo_contratacion,
+    hora_entrada, hora_salida, dias_laborales, id_modalidad, ubicacion, codigo_postal,
+    descripcion_puesto, actividades, requisitos, contacto_correo, contacto_telefono,
+    duracion_proceso_dias, ocultar_nombre_empresa, ocultar_salario, fecha_limite)
+VALUES (@emp_tech, N'Analista de datos', @a_ti, 1, 5,
+    25000, 32000, N'Prestaciones superiores a las de ley y bono anual por desempeño.', NULL, 1,
+    '09:00', '18:00', N'Lunes a viernes', 3, NULL, NULL,
+    N'Analizar la información de ventas y operación para apoyar la toma de decisiones de la dirección.',
+    N'Construir consultas SQL; preparar tableros de indicadores; limpiar y validar datos; presentar hallazgos.',
+    N'Licenciatura en Actuaría, Sistemas o afín; SQL avanzado; Python intermedio; inglés avanzado.',
+    N'rh@techsolutions.test', '5551112233',
+    30, 0, 0, DATEADD(DAY, 45, @hoy));
+SET @v3 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante (id_empleador, puesto, id_area, experiencia_min_anios, id_nivel_estudios_min,
+    salario_min, salario_max, beneficios, comisiones, id_tiempo_contratacion,
+    hora_entrada, hora_salida, dias_laborales, id_modalidad, ubicacion, codigo_postal,
+    descripcion_puesto, actividades, requisitos, contacto_correo, contacto_telefono,
+    duracion_proceso_dias, ocultar_nombre_empresa, ocultar_salario, fecha_limite)
+VALUES (@emp_tech, N'Diseñador UX/UI', @a_dis, 2, 5,
+    22000, 30000, N'Prestaciones de ley y horario flexible.', NULL, 3,
+    '10:00', '18:00', N'Lunes a viernes', 3, NULL, NULL,
+    N'Diseñar la experiencia de usuario de aplicaciones web y móviles para un proyecto de seis meses.',
+    N'Realizar entrevistas con usuarios; crear prototipos; diseñar interfaces; trabajar con el equipo de desarrollo.',
+    N'Licenciatura en Diseño o afín; portafolio con proyectos de UX/UI; manejo de herramientas de prototipado.',
+    N'rh@techsolutions.test', '5551112233',
+    25, 1, 0, DATEADD(DAY, 25, @hoy));
+SET @v4 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante (id_empleador, puesto, id_area, experiencia_min_anios, id_nivel_estudios_min,
+    salario_min, salario_max, beneficios, comisiones, id_tiempo_contratacion,
+    hora_entrada, hora_salida, dias_laborales, id_modalidad, ubicacion, codigo_postal,
+    descripcion_puesto, actividades, requisitos, contacto_correo, contacto_telefono,
+    duracion_proceso_dias, ocultar_nombre_empresa, ocultar_salario, fecha_limite)
+VALUES (@emp_glb, N'Coordinador de logística', @a_log, 3, 5,
+    25000, 30000, N'Prestaciones de ley, fondo de ahorro y comedor.', NULL, 1,
+    '08:00', '17:00', N'Lunes a viernes', 1, N'León, Guanajuato', '37000',
+    N'Coordinar la operación del centro de distribución y la salida de embarques a todo el país.',
+    N'Planear rutas de entrega; supervisar al personal de almacén; controlar inventarios; dar seguimiento a indicadores.',
+    N'Licenciatura en Logística, Comercio Internacional o afín; 3 años de experiencia; manejo de SAP o similar.',
+    N'contratacion@grupologistico.test', '4771234567',
+    30, 0, 0, DATEADD(DAY, 30, @hoy));
+SET @v5 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante (id_empleador, puesto, id_area, experiencia_min_anios, id_nivel_estudios_min,
+    salario_min, salario_max, beneficios, comisiones, id_tiempo_contratacion,
+    hora_entrada, hora_salida, dias_laborales, id_modalidad, ubicacion, codigo_postal,
+    descripcion_puesto, actividades, requisitos, contacto_correo, contacto_telefono,
+    duracion_proceso_dias, ocultar_nombre_empresa, ocultar_salario, fecha_limite)
+VALUES (@emp_glb, N'Ejecutivo de ventas', @a_ventas, 1, 3,
+    12000, 15000, N'Prestaciones de ley y apoyo para transporte.', N'5 % sobre las ventas cerradas cada mes.', 1,
+    '09:00', '18:00', N'Lunes a viernes', 1, N'León, Guanajuato', '37000',
+    N'Ofrecer los servicios de transporte y almacenaje de la empresa a nuevos clientes de la región.',
+    N'Prospectar clientes; dar seguimiento a cotizaciones; cerrar ventas; mantener la cartera de clientes.',
+    N'Bachillerato terminado; 1 año de experiencia en ventas; facilidad de palabra.',
+    N'contratacion@grupologistico.test', '4771234567',
+    15, 0, 1, DATEADD(DAY, 15, @hoy));
+SET @v6 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante (id_empleador, puesto, id_area, experiencia_min_anios, id_nivel_estudios_min,
+    salario_min, salario_max, beneficios, comisiones, id_tiempo_contratacion,
+    hora_entrada, hora_salida, dias_laborales, id_modalidad, ubicacion, codigo_postal,
+    descripcion_puesto, actividades, requisitos, contacto_correo, contacto_telefono,
+    duracion_proceso_dias, ocultar_nombre_empresa, ocultar_salario, fecha_limite)
+VALUES (@emp_glb, N'Auxiliar administrativo', @a_admin, 0, 3,
+    10000, 12000, N'Prestaciones de ley.', NULL, 2,
+    '08:00', '14:00', N'Lunes a sábado', 1, N'León, Guanajuato', '37000',
+    N'Apoyar al área de administración con la captura de facturas y el archivo de documentos.',
+    N'Capturar facturas; archivar documentos; atender llamadas; apoyar en trámites bancarios.',
+    N'Bachillerato terminado; manejo de Excel; no se requiere experiencia.',
+    N'contratacion@grupologistico.test', '4771234567',
+    10, 0, 0, DATEADD(DAY, 10, @hoy));
+SET @v7 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante (id_empleador, puesto, id_area, experiencia_min_anios, id_nivel_estudios_min,
+    salario_min, salario_max, beneficios, comisiones, id_tiempo_contratacion,
+    hora_entrada, hora_salida, dias_laborales, id_modalidad, ubicacion, codigo_postal,
+    descripcion_puesto, actividades, requisitos, contacto_correo, contacto_telefono,
+    duracion_proceso_dias, ocultar_nombre_empresa, ocultar_salario, fecha_limite)
+VALUES (@emp_glb, N'Practicante de recursos humanos', @a_rh, 0, 5,
+    6000, 8000, N'Apoyo económico, constancia de prácticas y posibilidad de contratación.', NULL, 5,
+    '09:00', '14:00', N'Lunes a viernes', 2, N'León, Guanajuato', '37000',
+    N'Apoyar al equipo de recursos humanos en el reclutamiento y la integración de personal.',
+    N'Publicar vacantes; filtrar candidatos; agendar entrevistas; apoyar en la integración de expedientes.',
+    N'Estudiante de los últimos semestres de Psicología, Administración o afín.',
+    N'contratacion@grupologistico.test', '4771234567',
+    20, 0, 0, DATEADD(DAY, 40, @hoy));
+SET @v8 = SCOPE_IDENTITY();
+
+/* ---------- Habilidades e idiomas de las vacantes ---------- */
+INSERT dbo.vacante_habilidad (id_vacante, id_habilidad, nivel)
+SELECT x.id_vacante, h.id_habilidad, x.nivel
+  FROM (VALUES
+        (@v1, N'Java',                     N'Avanzado'),
+        (@v1, N'Spring Boot',              N'Intermedio'),
+        (@v1, N'React',                    N'Intermedio'),
+        (@v1, N'SQL',                      N'Intermedio'),
+        (@v1, N'Git',                      N'Intermedio'),
+        (@v1, N'Trabajo en equipo',        NULL),
+        (@v2, N'Redes y soporte técnico',  N'Intermedio'),
+        (@v2, N'Atención al cliente',      NULL),
+        (@v2, N'Comunicación',             NULL),
+        (@v3, N'SQL',                      N'Avanzado'),
+        (@v3, N'Python',                   N'Intermedio'),
+        (@v3, N'Análisis de datos',        N'Intermedio'),
+        (@v3, N'Pensamiento crítico',      NULL),
+        (@v4, N'Diseño gráfico',           N'Avanzado'),
+        (@v4, N'HTML y CSS',               N'Básico'),
+        (@v4, N'Creatividad',              NULL),
+        (@v4, N'Empatía',                  NULL),
+        (@v5, N'Manejo de inventarios',    N'Avanzado'),
+        (@v5, N'Excel avanzado',           N'Intermedio'),
+        (@v5, N'Liderazgo',                NULL),
+        (@v6, N'Ventas',                   N'Intermedio'),
+        (@v6, N'Negociación',              NULL),
+        (@v6, N'Orientación a resultados', NULL),
+        (@v7, N'Excel avanzado',           N'Básico'),
+        (@v7, N'Gestión del tiempo',       NULL),
+        (@v8, N'Comunicación',             NULL),
+        (@v8, N'Empatía',                  NULL)
+       ) AS x (id_vacante, nombre, nivel)
+  JOIN dbo.habilidad h ON h.nombre = x.nombre;
+
+INSERT dbo.vacante_idioma (id_vacante, id_idioma, id_nivel_idioma) VALUES
+    (@v1, @i_en, 2),
+    (@v3, @i_en, 3),
+    (@v4, @i_en, 2),
+    (@v5, @i_en, 1);
+
+/* ---------- Fases del proceso ---------- */
+INSERT dbo.vacante_fase (id_vacante, orden, nombre, descripcion) VALUES
+    (@v1, 1, N'Revisión de CV',        N'El equipo de RH revisa los CV recibidos.'),
+    (@v1, 2, N'Entrevista con RH',     N'Entrevista en línea de 30 minutos.'),
+    (@v1, 3, N'Prueba técnica',        N'Ejercicio práctico de programación para resolver en casa.'),
+    (@v1, 4, N'Entrevista final',      N'Entrevista con el líder técnico del proyecto.'),
+    (@v2, 1, N'Revisión de CV',        NULL),
+    (@v2, 2, N'Entrevista técnica',    N'Entrevista presencial en la oficina.'),
+    (@v5, 1, N'Revisión de CV',        NULL),
+    (@v5, 2, N'Entrevista con RH',     NULL),
+    (@v5, 3, N'Entrevista con gerencia', N'Recorrido por el centro de distribución.');
+
+/* ---------- Cuestionarios ---------- */
+DECLARE @q1_1 INT, @q1_2 INT, @q1_3 INT, @q5_1 INT, @q5_2 INT;
+
+INSERT dbo.vacante_pregunta (id_vacante, orden, enunciado, id_tipo_pregunta, obligatoria)
+VALUES (@v1, 1, N'¿Cuántos años de experiencia tienes con Java?', 2, 1);
+SET @q1_1 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante_pregunta (id_vacante, orden, enunciado, id_tipo_pregunta, obligatoria)
+VALUES (@v1, 2, N'¿Cuál es tu pretensión salarial mensual en pesos?', 4, 1);
+SET @q1_2 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante_pregunta (id_vacante, orden, enunciado, id_tipo_pregunta, obligatoria)
+VALUES (@v1, 3, N'Cuéntanos sobre un proyecto del que te sientas orgulloso.', 7, 0);
+SET @q1_3 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante_pregunta (id_vacante, orden, enunciado, id_tipo_pregunta, obligatoria)
+VALUES (@v5, 1, N'¿Qué sistemas de gestión has utilizado?', 3, 1);
+SET @q5_1 = SCOPE_IDENTITY();
+
+INSERT dbo.vacante_pregunta (id_vacante, orden, enunciado, id_tipo_pregunta, obligatoria)
+VALUES (@v5, 2, N'¿En qué zona de León vives?', 6, 0);
+SET @q5_2 = SCOPE_IDENTITY();
+
+INSERT dbo.pregunta_opcion (id_pregunta, orden, texto) VALUES
+    (@q1_1, 1, N'Menos de 1 año'),
+    (@q1_1, 2, N'De 1 a 3 años'),
+    (@q1_1, 3, N'Más de 3 años'),
+    (@q5_1, 1, N'SAP'),
+    (@q5_1, 2, N'Oracle'),
+    (@q5_1, 3, N'Excel'),
+    (@q5_1, 4, N'Otro');
+
+/* =====================================================================
+   POSTULACIONES
+   El trigger valida cada alta y copia las habilidades del CV.
+   ===================================================================== */
+DECLARE @p1 INT, @p2 INT, @p3 INT, @p4 INT, @p5 INT, @p6 INT;
+
+-- Ana -> Desarrollador Full Stack (quedará En proceso)
+INSERT dbo.postulacion (id_vacante, id_empleado, id_cv, cv_pdf) VALUES (@v1, @emp_ana, @cv_ana, @pdf);
+SET @p1 = SCOPE_IDENTITY();
+
+-- Luis -> Técnico de soporte (quedará Contratado)
+INSERT dbo.postulacion (id_vacante, id_empleado, id_cv, cv_pdf) VALUES (@v2, @emp_luis, @cv_luis, @pdf);
+SET @p2 = SCOPE_IDENTITY();
+
+-- Luis -> Desarrollador Full Stack (queda Postulado)
+INSERT dbo.postulacion (id_vacante, id_empleado, id_cv, cv_pdf) VALUES (@v1, @emp_luis, @cv_luis, @pdf);
+SET @p3 = SCOPE_IDENTITY();
+
+-- Sofía -> Coordinador de logística (queda Postulado)
+INSERT dbo.postulacion (id_vacante, id_empleado, id_cv, cv_pdf) VALUES (@v5, @emp_sofia, @cv_sofia, @pdf);
+SET @p4 = SCOPE_IDENTITY();
+
+-- Diego -> Ejecutivo de ventas (quedará Rechazado)
+INSERT dbo.postulacion (id_vacante, id_empleado, id_cv, cv_pdf) VALUES (@v6, @emp_diego, @cv_diego, @pdf);
+SET @p5 = SCOPE_IDENTITY();
+
+-- Sofía -> Auxiliar administrativo (quedará Dado de baja)
+INSERT dbo.postulacion (id_vacante, id_empleado, id_cv, cv_pdf) VALUES (@v7, @emp_sofia, @cv_sofia, @pdf);
+SET @p6 = SCOPE_IDENTITY();
+
+/* ---------- Respuestas de los cuestionarios ---------- */
+INSERT dbo.postulacion_respuesta (id_postulacion, id_pregunta, id_opcion, valor_texto) VALUES
+    (@p1, @q1_1, (SELECT id_opcion FROM dbo.pregunta_opcion WHERE id_pregunta = @q1_1 AND orden = 3), NULL),
+    (@p1, @q1_2, NULL, N'38000'),
+    (@p1, @q1_3, NULL, N'Desarrollé el portal de clientes de Innova Digital con React y Spring Boot; hoy lo usan más de 5 000 personas.'),
+    (@p3, @q1_1, (SELECT id_opcion FROM dbo.pregunta_opcion WHERE id_pregunta = @q1_1 AND orden = 1), NULL),
+    (@p3, @q1_2, NULL, N'22000'),
+    (@p4, @q5_1, (SELECT id_opcion FROM dbo.pregunta_opcion WHERE id_pregunta = @q5_1 AND orden = 1), NULL),
+    (@p4, @q5_1, (SELECT id_opcion FROM dbo.pregunta_opcion WHERE id_pregunta = @q5_1 AND orden = 3), NULL),
+    (@p4, @q5_2, NULL, N'Zona centro');
+
+/* ---------- Cambios de estado (pasan por las reglas del trigger) ---------- */
+UPDATE dbo.postulacion SET id_estado_postulacion = 2 WHERE id_postulacion = @p1;  -- En proceso
+
+UPDATE dbo.postulacion SET id_estado_postulacion = 2 WHERE id_postulacion = @p2;  -- En proceso
+UPDATE dbo.postulacion SET id_estado_postulacion = 5 WHERE id_postulacion = @p2;  -- Contratado (registra la contratación)
+
+UPDATE dbo.postulacion SET id_estado_postulacion = 3 WHERE id_postulacion = @p5;  -- Rechazado
+UPDATE dbo.postulacion SET id_estado_postulacion = 4 WHERE id_postulacion = @p6;  -- Dado de baja
+
+COMMIT TRANSACTION;
+
+PRINT N'Datos de prueba cargados: 9 usuarios, 3 empresas, 8 vacantes y 6 postulaciones.';
+GO
+
+SET NOEXEC OFF;
+GO
