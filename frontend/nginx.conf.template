@@ -1,6 +1,9 @@
 server {
   listen 80;
   server_name _;
+
+  resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=on;
+
   root /usr/share/nginx/html;
   index index.html;
   client_max_body_size 12m;
