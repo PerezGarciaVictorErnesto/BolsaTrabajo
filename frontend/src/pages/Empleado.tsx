@@ -78,7 +78,13 @@ export function CvEditor() {
     await qc.invalidateQueries({ queryKey: ['cv', id] }); await qc.invalidateQueries({ queryKey: ['cvs'] });
   }, 'CV guardado.');
 
-  const subir = (url: string, archivo?: File | null) => archivo && ejecutar(async () => { await api.upload(url, archivo); await qc.invalidateQueries({ queryKey: ['cv', id] }); }, 'Archivo cargado.');
+  // Tras subir un archivo solo se actualizan la foto y los adjuntos, para no perder lo que se está editando.
+  const subir = (url: string, archivo?: File | null) => archivo && ejecutar(async () => {
+    await api.upload(url, archivo);
+    const nuevo = await api.get<Cv>(`/api/empleado/cvs/${id}`);
+    setCv((c) => (c ? { ...c, imagen_url: nuevo.imagen_url, adjuntos: nuevo.adjuntos } : nuevo));
+  }, 'Archivo cargado.');
+  const quitarFoto = () => ejecutar(async () => { await api.del(`/api/empleado/cvs/${id}/imagen`); set('imagen_url', null); }, 'Foto quitada.');
   const borrar = () => ejecutar(async () => { await api.del(`/api/empleado/cvs/${id}`); await qc.invalidateQueries({ queryKey: ['cvs'] }); nav('/empleado/cvs'); });
   const vistaPrevia = () => ejecutar(async () => abrirBlob(await api.get<Blob>(`/api/empleado/cvs/${id}/pdf`)));
 
@@ -93,8 +99,13 @@ export function CvEditor() {
         <Campo etiqueta="Área buscada"><Select valor={cv.id_area_buscada} onChange={(v) => set('id_area_buscada', num(v))} opciones={cat.data?.areas} vacio="Sin especificar" /></Campo>
         <div className="sm:col-span-2">
           <span className="etiqueta">Foto (JPG o PNG, hasta 5 MB)</span>
-          {cv.imagen_url && <img src={cv.imagen_url} alt="Foto del CV" className="mb-2 h-24 w-24 rounded object-cover" />}
-          <input type="file" accept="image/jpeg,image/png" onChange={(e) => subir(`/api/empleado/cvs/${id}/imagen`, e.target.files?.[0])} />
+          {cv.imagen_url && (
+            <div className="mb-2 flex items-end gap-3">
+              <img src={cv.imagen_url} alt="Foto del CV" className="h-24 w-24 rounded border border-slate-200 object-cover" />
+              <button type="button" className="text-sm text-red-700" onClick={quitarFoto}>Quitar foto</button>
+            </div>
+          )}
+          <input type="file" accept="image/jpeg,image/png" onChange={(e) => { subir(`/api/empleado/cvs/${id}/imagen`, e.target.files?.[0]); e.target.value = ''; }} />
         </div>
       </section>
 
@@ -159,8 +170,9 @@ export function CvEditor() {
         <ul className="text-sm">
           {cv.adjuntos.map((a) => (
             <li key={a.id_adjunto} className="flex items-center gap-3">
+              {String(a.tipo_mime).startsWith('image/') && <MiniaturaAdjunto id={a.id_adjunto} nombre={a.nombre_archivo} />}
               <button className="underline" onClick={() => ejecutar(async () => abrirBlob(await api.get<Blob>(`/api/empleado/adjuntos/${a.id_adjunto}`), a.nombre_archivo))}>{a.nombre_archivo}</button>
-              <button className="text-red-700" onClick={() => ejecutar(async () => { await api.del(`/api/empleado/adjuntos/${a.id_adjunto}`); await qc.invalidateQueries({ queryKey: ['cv', id] }); })}>Quitar</button>
+              <button className="text-red-700" onClick={() => ejecutar(async () => { await api.del(`/api/empleado/adjuntos/${a.id_adjunto}`); set('adjuntos', cv.adjuntos.filter((x) => x.id_adjunto !== a.id_adjunto)); })}>Quitar</button>
             </li>
           ))}
         </ul>
@@ -176,6 +188,17 @@ export function CvEditor() {
       <p className="text-xs text-slate-500">Guarda los cambios antes de generar la vista previa.</p>
     </div>
   );
+}
+
+function MiniaturaAdjunto({ id, nombre }: { id: number; nombre: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    let vivo = true;
+    api.get<Blob>(`/api/empleado/adjuntos/${id}`).then((b) => { if (vivo) { url = URL.createObjectURL(b); setSrc(url); } }).catch(() => {});
+    return () => { vivo = false; if (url) URL.revokeObjectURL(url); };
+  }, [id]);
+  return src ? <img src={src} alt={nombre} className="h-12 w-12 rounded border border-slate-200 object-cover" /> : <span className="h-12 w-12 rounded bg-slate-100" />;
 }
 
 function Seccion({ titulo, agregar, children }: { titulo: string; agregar: () => void; children: React.ReactNode }) {

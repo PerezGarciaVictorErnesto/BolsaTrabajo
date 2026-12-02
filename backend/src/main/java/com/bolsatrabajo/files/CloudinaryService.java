@@ -35,20 +35,37 @@ public class CloudinaryService {
 
     public CloudinaryService(AppProps props, ObjectMapper mapper) {
         this.mapper = mapper;
-        String url = props.cloudinaryUrl();
-        if (url != null && url.startsWith("cloudinary://")) {
-            try {
-                String resto = url.substring("cloudinary://".length());
-                int arroba = resto.lastIndexOf('@');
-                String[] cred = resto.substring(0, arroba).split(":", 2);
-                this.nube = resto.substring(arroba + 1);
-                this.clave = cred[0];
-                this.secreto = cred[1];
-            } catch (RuntimeException e) {
-                log.warn("CLOUDINARY_URL no tiene el formato esperado; la subida de imágenes quedará deshabilitada.");
-                this.nube = null;
-            }
+        String url = limpiar(props.cloudinaryUrl());
+        if (url.isEmpty()) url = limpiar(System.getenv("CLOUDINARY_URL"));
+        if (url.isEmpty()) {
+            log.warn("Cloudinary NO configurado: la variable CLOUDINARY_URL llegó vacía al contenedor de la API.");
+            return;
         }
+        try {
+            if (!url.startsWith("cloudinary://")) throw new IllegalArgumentException("debe empezar con cloudinary://");
+            String resto = url.substring("cloudinary://".length());
+            int arroba = resto.lastIndexOf('@');
+            String[] cred = resto.substring(0, arroba).split(":", 2);
+            this.nube = resto.substring(arroba + 1).trim();
+            this.clave = cred[0].trim();
+            this.secreto = cred[1].trim();
+            if (nube.isEmpty() || clave.isEmpty() || secreto.isEmpty()) throw new IllegalArgumentException("faltan datos");
+            log.info("Cloudinary habilitado para la nube '{}'.", nube);
+        } catch (RuntimeException e) {
+            this.nube = null;
+            log.warn("CLOUDINARY_URL no tiene el formato cloudinary://API_KEY:API_SECRET@CLOUD_NAME ({}).", e.getMessage());
+        }
+    }
+
+    /** Quita espacios, comillas, el prefijo "CLOUDINARY_URL=" y los signos <> que suelen colarse al copiar. */
+    private static String limpiar(String v) {
+        if (v == null) return "";
+        String t = v.trim();
+        if (t.startsWith("CLOUDINARY_URL=")) t = t.substring("CLOUDINARY_URL=".length()).trim();
+        if (t.length() >= 2 && ((t.startsWith("\"") && t.endsWith("\"")) || (t.startsWith("'") && t.endsWith("'")))) {
+            t = t.substring(1, t.length() - 1).trim();
+        }
+        return t.replace("<", "").replace(">", "");
     }
 
     public boolean habilitado() {
