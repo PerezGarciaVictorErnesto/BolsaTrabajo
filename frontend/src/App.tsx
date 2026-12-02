@@ -18,7 +18,7 @@ function Layout() {
     <div className="min-h-screen">
       <header className="bg-marca text-white">
         <nav className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 py-3 text-sm">
-          <Link to="/" className="text-lg font-bold">BolsaTrabajo</Link>
+          <Link to="/" className="text-lg font-bold">KODENT</Link>
           <Link to="/">Vacantes</Link>
           {enlaces.map(([to, t]) => <Link key={to} to={to}>{t}</Link>)}
           <span className="ml-auto flex items-center gap-3">
@@ -35,7 +35,7 @@ function Layout() {
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6"><Outlet /></main>
       <footer className="mx-auto max-w-6xl px-4 py-6 text-xs text-slate-500">
-        BolsaTrabajo es un intermediario: no gestiona pagos ni envía mensajes. El empleador contacta a los candidatos por su cuenta.
+        KODENT es un intermediario: no gestiona pagos ni envía mensajes. El empleador contacta a los candidatos por su cuenta.
       </footer>
     </div>
   );
