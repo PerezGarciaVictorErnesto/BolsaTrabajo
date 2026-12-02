@@ -25,7 +25,7 @@ function Layout() {
             {usuario ? (<>
               <span className="hidden sm:inline">{usuario.nombre ?? usuario.correo}</span>
               <Link to="/cambiar-contrasena">Contraseña</Link>
-              <button onClick={salir} className="rounded border border-white/60 px-3 py-1">Salir</button>
+              <button onClick={async () => { try { await salir(); } finally { window.location.assign('/'); } }} className="rounded border border-white/60 px-3 py-1">Salir</button>
             </>) : (<>
               <Link to="/login">Entrar</Link>
               <Link to="/registro/empleado" className="rounded bg-marca-acento px-3 py-1">Crear cuenta</Link>

@@ -1,13 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, type Usuario } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Aviso, Campo, Select, useAccion, useCatalogos } from '../components/ui';
 
-function destino(u: Usuario, desde?: string) {
-  if (u.debe_cambiar_contrasena) return '/cambiar-contrasena';
-  if (desde) return desde;
-  return u.rol === 'EMPLEADOR' ? '/empleador/vacantes' : u.rol === 'ADMIN' ? '/admin' : '/';
+function destino(u: Usuario) {
+  // Tras iniciar sesión siempre se llega a Vacantes; solo se interpone el cambio de contraseña obligatorio.
+  return u.debe_cambiar_contrasena ? '/cambiar-contrasena' : '/';
 }
 
 export function Login() {
@@ -16,8 +15,7 @@ export function Login() {
   const { error, ocupado, ejecutar } = useAccion();
   const { refrescar } = useAuth();
   const nav = useNavigate();
-  const desde = (useLocation().state as { desde?: string } | null)?.desde;
-  const enviar = (e: FormEvent) => { e.preventDefault(); ejecutar(async () => { const u = await api.post<Usuario>('/api/auth/login', { correo, contrasena }); refrescar(); nav(destino(u, desde)); }); };
+  const enviar = (e: FormEvent) => { e.preventDefault(); ejecutar(async () => { const u = await api.post<Usuario>('/api/auth/login', { correo, contrasena }); refrescar(); nav(destino(u)); }); };
   return (
     <form onSubmit={enviar} className="tarjeta mx-auto max-w-sm space-y-3">
       <h1 className="text-xl font-bold">Iniciar sesión</h1>
